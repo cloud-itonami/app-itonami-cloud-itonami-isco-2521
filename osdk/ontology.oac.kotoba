@@ -1,0 +1,122 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isco-2521
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.communitydatabasepractice.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isco-2521")
+  (:iri-base "https://itonami.cloud/ns/community-database-practice#")
+
+  (class :community-database-practice/DatabaseRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:community-database-practice/DomainGovernedArtifact])
+    (:primary-key :community-database-practice/entityId)
+    (:required [:community-database-practice/entityId :community-database-practice/databaseName :community-database-practice/schemaVersion :community-database-practice/engineType :community-database-practice/isRegistered :community-database-practice/lastModified])
+    (:invariant "backup.sourceSchemaVersion == database.schemaVersion")
+    (:meaning "Hard invariant enforcing that any migration apply requires a registered backup whose schemaVersion equals the database's current schemaVersi"))
+
+  (class :community-database-practice/BackupSnapshot
+    (:extends [:kotoba/Resource])
+    (:implements [:community-database-practice/DomainGovernedArtifact])
+    (:primary-key :community-database-practice/entityId)
+    (:required [:community-database-practice/entityId :community-database-practice/snapshotTimestamp :community-database-practice/sourceSchemaVersion :community-database-practice/storageLocation :community-database-practice/isVerified])
+    (:invariant "databaseRecord.isRegistered == true")
+    (:meaning "Prevents governance actions from targeting databases not formally registered in the ontology."))
+
+  (class :community-database-practice/MigrationPlan
+    (:extends [:kotoba/Resource])
+    (:implements [:community-database-practice/DomainGovernedArtifact])
+    (:primary-key :community-database-practice/entityId)
+    (:required [:community-database-practice/entityId :community-database-practice/fromVersion :community-database-practice/toVersion :community-database-practice/rollbackStrategy :community-database-practice/approvalStatus])
+    (:invariant "migrationPlan.fromVersion == databaseRecord.schemaVersion")
+    (:meaning "Arithmetic (not heuristic) validation that backup version matches current database version before any apply."))
+
+  (class :community-database-practice/GovernanceDecision
+    (:extends [:kotoba/Resource])
+    (:implements [:community-database-practice/DomainGovernedArtifact])
+    (:primary-key :community-database-practice/entityId)
+    (:required [:community-database-practice/entityId :community-database-practice/decisionOutcome :community-database-practice/confidenceScore :community-database-practice/humanApprovalRequired :community-database-practice/decidedAt :community-database-practice/auditTrailRef])
+    (:invariant "governanceDecision.humanApprovalRequired == false OR governanceDecision.decidedAt != null")
+    (:meaning "Ensures decisions only emerge after full pipeline traversal (intake → advise → govern → decide) with human-approval interrupt when required."))
+
+  (class :community-database-practice/PhysicalAiMeasurement
+    (:extends [:kotoba/Resource])
+    (:implements [:community-database-practice/DomainGovernedArtifact])
+    (:primary-key :community-database-practice/entityId)
+    (:required [:community-database-practice/entityId :community-database-practice/probeType :community-database-practice/measuredValue :community-database-practice/unitOfMeasure :community-database-practice/measuredAt :community-database-practice/isAnomalous])
+    (:invariant "auditLedgerEntry.entryHash != null AND auditLedgerEntry.occurredAt <= now()")
+    (:meaning "Guarantees that audit ledger entries are append-only and tamper-evident via cryptographic hashing."))
+
+  (class :community-database-practice/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:community-database-practice/DomainGovernedArtifact])
+    (:primary-key :community-database-practice/entityId)
+    (:required [:community-database-practice/entityId :community-database-practice/actionType :community-database-practice/actorIdentity :community-database-practice/occurredAt :community-database-practice/entryHash])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "An immutable, append-only record in the audit ledger for traceability of all governed actions."))
+
+  (relation :community-database-practice/hasBackupSnapshot
+    (:from :community-database-practice/DatabaseRecord)
+    (:to :community-database-practice/BackupSnapshot)
+    (:foreign-key :community-database-practice/entityId))
+
+  (relation :community-database-practice/targetsMigration
+    (:from :community-database-practice/MigrationPlan)
+    (:to :community-database-practice/DatabaseRecord)
+    (:foreign-key :community-database-practice/entityId))
+
+  (relation :community-database-practice/producesDecision
+    (:from :community-database-practice/MigrationPlan)
+    (:to :community-database-practice/GovernanceDecision)
+    (:foreign-key :community-database-practice/entityId))
+
+  (relation :community-database-practice/measuresDatabase
+    (:from :community-database-practice/PhysicalAiMeasurement)
+    (:to :community-database-practice/DatabaseRecord)
+    (:foreign-key :community-database-practice/entityId))
+
+  (relation :community-database-practice/recordedInLedger
+    (:from :community-database-practice/GovernanceDecision)
+    (:to :community-database-practice/AuditLedgerEntry)
+    (:foreign-key :community-database-practice/entityId))
+
+  (action :community-database-practice/register-database
+    (:target :community-database-practice/DatabaseRecord)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Formally register a new database instance into the ontology with initial schema version and engine metadata."))
+
+  (action :community-database-practice/create-backup-snapshot
+    (:target :community-database-practice/BackupSnapshot)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Capture a version-locked backup of a registered database, enforcing backup-before-apply invariant."))
+
+  (action :community-database-practice/propose-migration
+    (:target :community-database-practice/MigrationPlan)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Submit a new schema migration plan with from/to version bounds and rollback strategy for governance review."))
+
+  (action :community-database-practice/approve-governance-decision
+    (:target :community-database-practice/GovernanceDecision)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Human-in-the-loop approval of a LangGraph pipeline decision at the interrupt node."))
+
+  (action :community-database-practice/run-physical-ai-probe
+    (:target :community-database-practice/PhysicalAiMeasurement)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Execute a measurement probe via physai_measure.py against a target database and record results."))
+
+  (action :community-database-practice/append-audit-entry
+    (:target :community-database-practice/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Write an immutable, hash-chained entry to the audit ledger for any governed action."))
+
+)
